@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerador de Hierarquia Automático - Cidade Grande</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #5c62d6; 
+            --panel-bg: #ffffff;
+            --input-border: #e2e8f0;
+            --primary-purple: #4f46e5;
+            --text-main: #334155;
+            --text-muted: #64748b;
+        }
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .main-wrapper {
+            display: flex;
+            gap: 25px;
+            width: 100%;
+            max-width: 1100px;
+            align-items: flex-start;
+        }
+
+        .card {
+            background: var(--panel-bg);
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+            padding: 24px;
+            flex: 1;
+            min-height: 550px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 600;
+            color: #1e293b;
+            margin-bottom: 20px;
+            font-size: 1.1rem;
+        }
+
+        .field-group { margin-bottom: 18px; }
+        
+        label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-main);
+            margin-bottom: 6px;
+        }
+
+        input, textarea {
+            width: 100%;
+            background: #f8fafc;
+            border: 1.5px solid var(--input-border);
+            border-radius: 8px;
+            padding: 12px;
+            font-family: inherit;
+            font-size: 0.85rem;
+            box-sizing: border-box;
+            color: var(--text-main);
+        }
+
+        textarea {
+            height: 320px;
+            resize: none;
+            font-family: 'Courier New', monospace;
+        }
+
+        .button-row {
+            display: flex;
+            gap: 12px;
+            margin-top: auto;
+        }
+
+        button {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: 0.2s;
+        }
+
+        .btn-generate { background: #6366f1; color: white; }
+        .btn-clear { background: #fca5a5; color: #991b1b; }
+        .btn-copy { background: #22c55e; color: white; width: 100%; margin-top: 15px; }
+
+        #output {
+            background: #f1f5f9;
+            border-radius: 8px;
+            padding: 15px;
+            flex-grow: 1;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            white-space: pre-wrap;
+            overflow-y: auto;
+            max-height: 420px;
+            border: 1px dashed #cbd5e1;
+        }
+
+        @media (max-width: 850px) {
+            .main-wrapper { flex-direction: column; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="main-wrapper">
+    <div class="card">
+        <div class="card-header">🦊 Gerador Multi-Equipes</div>
+
+        <div class="field-group">
+            <label>ID do MASTER (opcional)</label>
+            <input type="text" id="masterId" placeholder="ID do MASTER">
+        </div>
+
+        <div class="field-group">
+            <label>JSON dos Membros</label>
+            <textarea id="inputJson" placeholder="Cole o JSON dos membros aqui..."></textarea>
+        </div>
+
+        <div class="button-row">
+            <button class="btn-generate" onclick="gerar()">🚀 Gerar e Detectar Equipe</button>
+            <button class="btn-clear" onclick="limpar()">🗑️ Limpar</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Hierarquia Formatada</div>
+        <div id="output">Aguardando dados para processamento...</div>
+        <button class="btn-copy" onclick="copiar()">📋 Copiar Para o Discord</button>
+    </div>
+</div>
+
+<script>
+    const siglasValidas = [
+        "REC", "AZA", "AZB", "AZO", "TKTs", "DC", "EvT", "ENT", "RES", "FST", 
+        "CHA", "CHB", "CHO", "FXF", "MT", "AC", "WSA", "WSC", "WSV", "WSD", "WST"
+    ];
+
+    const baseHierarchy = [
+        { id: "MASTER", label: "MASTER", emoji: "👑" },
+        { id: "ADM", label: "ADM", emoji: "⚖️" },
+        { id: "RESP", label: "RESP.SIGLA", emoji: "🎖️" },
+        { id: "AUX", label: "AUX.SIGLA", emoji: "🛡️" },
+        { id: "LID", label: "LID.SIGLA", emoji: "🔥" },
+        { id: "SUB", label: "SUB.SIGLA", emoji: "🔹" },
+        { id: "MEMBRO", label: "SIGLA", emoji: "⚔️" },
+        { id: "TESTE", label: "SIGLA-T", emoji: "🤝" }
+    ];
+
+    function normalizar(texto) {
+        if (!texto) return "";
+        return texto.normalize("NFKD").replace(/[̀-ͯ]/g, "").toUpperCase();
+    }
+
+    function detectarSiglaPeloJson(membros) {
+        let contagem = {};
+        siglasValidas.forEach(s => contagem[s.toUpperCase()] = 0);
+        membros.forEach(m => {
+            let nick = normalizar(m.member?.nick || m.nick || "");
+            siglasValidas.forEach(sigla => {
+                if (nick.includes(sigla.toUpperCase())) contagem[sigla.toUpperCase()]++;
+            });
+        });
+        return Object.keys(contagem).reduce((a, b) => contagem[a] > contagem[b] ? a : b) || "EQUIPE";
+    }
+
+    function detectarCargo(nick) {
+        const n = normalizar(nick);
+        if(n.includes("MASTER") || n.includes("DONO")) return "MASTER";
+        if(n.includes("ADM")) return "ADM";
+        if(n.includes("RESP")) return "RESP";
+        if(n.includes("AUX")) return "AUX";
+        if(n.includes("LID")) return "LID";
+        if(n.includes("SUB")) return "SUB";
+        if(n.includes("-T") || n.includes("TESTE")) return "TESTE";
+        return "MEMBRO";
+    }
+
+    function gerar() {
+        const raw = document.getElementById('inputJson').value;
+        const masterManual = document.getElementById('masterId').value.trim();
+        const outputDiv = document.getElementById('output');
+
+        try {
+            const data = JSON.parse(raw.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/,\s*([\]}])/g, '$1'));
+            const membros = Array.isArray(data) ? data : (data.members || []);
+            const siglaDetectada = detectarSiglaPeloJson(membros);
+            const grupos = {};
+            baseHierarchy.forEach(h => grupos[h.id] = []);
+
+            if(masterManual) grupos["MASTER"].push(`<@${masterManual}>`);
+
+            membros.forEach(item => {
+                let nick = item.member?.nick || item.nick || item.user?.username || "";
+                let id = item.member?.user?.id || item.user?.id || item.id;
+                if(id && id !== masterManual) {
+                    const cargo = detectarCargo(nick);
+                    if(grupos[cargo]) grupos[cargo].push(`<@${id}>`);
+                }
+            });
+
+            let txt = `👑 **HIERARQUIA - ${siglaDetectada}** 👑\n━━━━━━━━━━━━━━━━━━━━\n\n`;
+            let total = 0;
+
+            baseHierarchy.forEach(h => {
+                const lista = [...new Set(grupos[h.id])];
+                let labelFinal = h.label.replace("SIGLA", siglaDetectada);
+                txt += `**${labelFinal} (${lista.length}) ${h.emoji}**\n`;
+                txt += lista.length > 0 ? lista.join("\n") + "\n\n" : "_Nenhum membro_\n\n";
+                total += lista.length;
+            });
+
+            const agora = new Date();
+            const dataF = agora.toLocaleDateString('pt-BR');
+            const horaF = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+            txt += "━━━━━━━━━━━━━━━━━━━━\n";
+            txt += `📊 **Total: ${total} Membros**\n`;
+            txt += `🕒 **Hierarquia atualizada em ${dataF} - ${horaF}**`;
+
+            outputDiv.innerText = txt;
+        } catch (e) {
+            outputDiv.innerText = "❌ Erro: JSON inválido.";
+        }
+    }
+
+    function limpar() {
+        document.getElementById('inputJson').value = "";
+        document.getElementById('output').innerText = "Aguardando dados...";
+    }
+
+    function copiar() {
+        const text = document.getElementById('output').innerText;
+        if(text.includes("Aguardando")) return;
+        navigator.clipboard.writeText(text);
+        alert("Copiado com sucesso!");
+    }
+</script>
+
+</body>
+</html>
